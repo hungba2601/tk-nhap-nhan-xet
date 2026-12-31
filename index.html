@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Thống kê nhập nhận xét môn học</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="vendor/xlsx.bundle.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="header-left">
+        <div class="logo-badge" aria-hidden="true">📊</div>
+        <div>
+          <h1>Thống kê nhập nhận xét môn học</h1>
+          <p class="subtitle">Tự động dò sĩ số từng lớp &amp; kiểm tra dữ liệu cột <code id="rangeBadge">H (từ dòng 9)</code> trên các sheet môn học</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button type="button" class="btn btn-secondary" id="copyTableBtn" disabled title="Sao chép bảng để dán vào Excel hoặc Word">
+          📋 Sao chép bảng
+        </button>
+        <button type="button" class="btn btn-primary" id="exportExcelBtn" disabled title="Tải xuống file Excel thống kê">
+          📥 Xuất Excel (.xlsx)
+        </button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- Upload & Settings Panel -->
+      <section class="panel upload-panel">
+        <div class="drop-zone" id="dropZone" tabindex="0" role="button" aria-label="Tải lên các file Excel nhận xét của các lớp">
+          <input type="file" id="fileInput" accept=".xlsx,.xls" multiple hidden>
+          <div class="drop-icon">📁</div>
+          <div class="drop-text">
+            <strong>Kéo thả nhiều file Excel (.xlsx, .xls) vào đây</strong>
+            <span>hoặc <button type="button" class="link-btn" id="browseBtn">chọn file từ máy tính</button> (VD: 6A1.xlsx, 6A2.xlsx, ..., 6A13.xlsx)</span>
+          </div>
+        </div>
+
+        <div class="settings-bar">
+          <div class="setting-group">
+            <label for="gradeInput">Khối:</label>
+            <input type="text" id="gradeInput" value="6" maxlength="10" class="input-sm input-col" title="Khối lớp (tự nhận diện khi tải file)">
+          </div>
+          <div class="setting-group">
+            <label for="schoolYearInput">Năm học:</label>
+            <input type="text" id="schoolYearInput" value="2026-2027" maxlength="20" class="input-sm input-year" placeholder="2026-2027">
+          </div>
+          <div class="setting-group">
+            <label for="semesterSelect">Học kỳ:</label>
+            <select id="semesterSelect" class="input-sm input-semester">
+              <option value="I" selected>Học kỳ I</option>
+              <option value="II">Học kỳ II</option>
+              <option value="Cả năm">Cả năm</option>
+            </select>
+          </div>
+          <div class="setting-group">
+            <label for="checkColInput">Cột nhận xét:</label>
+            <input type="text" id="checkColInput" value="H" maxlength="3" class="input-sm input-col" title="Cột nội dung nhận xét (mặc định H)">
+          </div>
+          <div class="setting-group">
+            <label for="startRowInput">Dòng HS đầu:</label>
+            <input type="number" id="startRowInput" value="9" min="1" max="500" class="input-sm">
+          </div>
+          <div class="setting-group">
+            <label class="checkbox-label" title="Tự động đếm số học sinh theo cột STT và Họ tên của từng lớp">
+              <input type="checkbox" id="autoDetectSizeChk" checked>
+              Tự dò sĩ số từng lớp
+            </label>
+          </div>
+          <div class="setting-group" id="endRowGroup" hidden>
+            <label for="endRowInput">Đến dòng:</label>
+            <input type="number" id="endRowInput" value="50" min="1" max="500" class="input-sm">
+          </div>
+          <div class="setting-group">
+            <label for="markCharInput">Ký hiệu:</label>
+            <input type="text" id="markCharInput" value="x" maxlength="5" class="input-sm input-col">
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="reanalyzeBtn" disabled>
+            🔄 Áp dụng &amp; Quét lại
+          </button>
+          <button type="button" class="btn btn-danger-outline btn-sm" id="clearAllBtn" disabled>
+            🗑️ Xóa tất cả file
+          </button>
+        </div>
+
+        <!-- Uploaded files list -->
+        <div class="file-chips-container" id="fileListContainer" hidden>
+          <div class="file-list-header">
+            <span id="fileCountLabel">0 file đã tải lên</span>
+            <span class="hint-text">Nhấn × để gỡ từng file</span>
+          </div>
+          <div class="file-chips" id="fileChips"></div>
+        </div>
+      </section>
+
+      <!-- KPI Summary -->
+      <section class="kpi-grid" id="kpiSection" hidden>
+        <div class="kpi-card">
+          <div class="kpi-label">Số lớp đã tải</div>
+          <div class="kpi-value" id="kpiClasses">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Số môn học</div>
+          <div class="kpi-value" id="kpiSubjects">0</div>
+        </div>
+        <div class="kpi-card kpi-success">
+          <div class="kpi-label">Đã nhập nhận xét</div>
+          <div class="kpi-value" id="kpiDone">0</div>
+        </div>
+        <div class="kpi-card kpi-warning">
+          <div class="kpi-label">Chưa nhập nhận xét</div>
+          <div class="kpi-value" id="kpiMissing">0</div>
+        </div>
+        <div class="kpi-card kpi-info">
+          <div class="kpi-label">Tỷ lệ hoàn thành</div>
+          <div class="kpi-value" id="kpiRate">0%</div>
+        </div>
+      </section>
+
+      <!-- Matrix Table Panel -->
+      <section class="panel table-panel" id="tablePanel" hidden>
+        <div class="table-toolbar">
+          <div class="toolbar-left">
+            <input type="search" id="subjectSearch" class="search-input" placeholder="Tìm nhanh môn học...">
+            <select id="statusFilter" class="select-input">
+              <option value="all">Tất cả môn học</option>
+              <option value="incomplete">Chỉ hiện môn còn lớp chưa nhập</option>
+              <option value="complete">Chỉ hiện môn đã nhập đủ 100%</option>
+            </select>
+          </div>
+          <div class="toolbar-right">
+            <label class="checkbox-label">
+              <input type="checkbox" id="highlightMissingChk" checked>
+              Tô màu ô chưa nhập
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="showCountChk" checked>
+              Hiện sĩ số ở ô đủ (VD: 48/48)
+            </label>
+          </div>
+        </div>
+
+        <div class="table-wrapper">
+          <table class="matrix-table" id="matrixTable">
+            <thead id="matrixThead"></thead>
+            <tbody id="matrixTbody"></tbody>
+            <tfoot id="matrixTfoot"></tfoot>
+          </table>
+        </div>
+      </section>
+
+      <!-- Empty State -->
+      <section class="panel empty-state" id="emptyState">
+        <div class="empty-illustration">📋</div>
+        <h2>Chưa có dữ liệu thống kê</h2>
+        <p>Hãy tải lên các file Excel nhận xét theo mẫu <code>lop6.xlsx</code> (mỗi lớp 1 file gồm các sheet môn học). Hệ thống sẽ tự động nhận diện tên lớp, sĩ số từng lớp, danh sách môn học và kiểm tra nhận xét ở cột <code>H</code> (báo <code>x</code> nếu đủ, báo <code>đã nhập/sĩ số</code> nếu nhập sót, để trống nếu chưa nhập).</p>
+      </section>
+    </main>
+
+    <!-- Cell Detail Modal -->
+    <div class="modal-backdrop" id="detailModal" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-header">
+          <h3 id="modalTitle">Chi tiết nhập nhận xét</h3>
+          <button type="button" class="modal-close" id="modalCloseBtn" aria-label="Đóng">×</button>
+        </div>
+        <div class="modal-body" id="modalBody"></div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" hidden></div>
+
+    <footer class="app-footer">
+      <span>Made by <strong>Nguyễn Phi Hùng</strong> - Zalo: <strong>0938750424</strong></span>
+    </footer>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
