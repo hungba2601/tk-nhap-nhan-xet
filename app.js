@@ -285,6 +285,7 @@
       }
 
       let filledCount = 0;
+      let anyDataCount = 0;
       const colCounts = {};
       config.cols.forEach((c) => {
         colCounts[c] = 0;
@@ -294,15 +295,22 @@
 
       for (const stu of studentRows) {
         const filledInRow = [];
+        const missingCols = [];
         for (const c of config.cols) {
           const val = getCellText(sheet, `${c}${stu.row}`);
           if (val !== '') {
             colCounts[c]++;
             filledInRow.push({ col: c, val });
+          } else {
+            missingCols.push(c);
           }
         }
 
         if (filledInRow.length > 0) {
+          anyDataCount++;
+        }
+
+        if (filledInRow.length === config.cols.length) {
           filledCount++;
           if (sampleComments.length < 3) {
             const text =
@@ -312,19 +320,19 @@
             sampleComments.push({ row: stu.row, text });
           }
         } else {
-          missingStudents.push(stu);
+          missingStudents.push({ ...stu, missingCols });
         }
       }
 
       const isComplete = totalChecked > 0 && filledCount === totalChecked;
-      const isPartial = filledCount > 0 && filledCount < totalChecked;
+      const isPartial = anyDataCount > 0 && filledCount < totalChecked;
 
       subjects.push({
         key,
         name,
         teacher,
         sheetName,
-        hasData: filledCount > 0,
+        hasData: anyDataCount > 0,
         isComplete,
         isPartial,
         filledCount,
@@ -710,17 +718,22 @@
         : '❌ Chưa nhập nhận xét';
 
     let missingHtml = '';
-    if (cell.missingStudents && cell.missingStudents.length > 0 && cell.filledCount > 0) {
+    if (cell.missingStudents && cell.missingStudents.length > 0 && cell.hasData) {
       const preview = cell.missingStudents.slice(0, 15);
       const remain = cell.missingStudents.length - preview.length;
       missingHtml = `
         <div class="sample-box" style="border-color:#fcd34d;background:#fffbeb;">
-          <strong>Danh sách học sinh chưa có nhận xét (${cell.missingStudents.length} HS):</strong>
+          <strong>Danh sách học sinh còn thiếu nhận xét (${cell.missingStudents.length} HS):</strong>
           <ul style="margin:6px 0 0;padding-left:18px;max-height:160px;overflow:auto;">
             ${preview
               .map(
-                (s) =>
-                  `<li>STT ${escapeHtml(s.stt)} (dòng ${s.row}): ${escapeHtml(s.name || 'Không rõ tên')}</li>`
+                (s) => {
+                  const colNote =
+                    s.missingCols && config.cols.length > 1
+                      ? ` — <em>thiếu cột ${escapeHtml(s.missingCols.join(', '))}</em>`
+                      : '';
+                  return `<li>STT ${escapeHtml(s.stt)} (dòng ${s.row}): ${escapeHtml(s.name || 'Không rõ tên')}${colNote}</li>`;
+                }
               )
               .join('')}
           </ul>
