@@ -241,6 +241,12 @@ body {
   font-weight: 600;
 }
 
+.input-cols {
+  width: 74px;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
 .input-year {
   width: 105px;
   font-weight: 600;

@@ -60,7 +60,7 @@
   const toastEl = document.getElementById('toast');
 
   let toastTimer = null;
-  let userEditedMeta = { grade: false, year: false, semester: false };
+  let userEditedMeta = { grade: false, year: false, semester: false, cols: false };
 
   function showToast(message) {
     toastEl.textContent = message;
@@ -72,7 +72,14 @@
   }
 
   function getConfig() {
-    const colRaw = (checkColInput.value || 'H').toUpperCase().replace(/[^A-Z]/g, '') || 'H';
+    const rawCols = (checkColInput.value || 'H')
+      .toUpperCase()
+      .split(/[\s,;]+/)
+      .map((c) => c.replace(/[^A-Z]/g, ''))
+      .filter(Boolean);
+    const cols = Array.from(new Set(rawCols.length > 0 ? rawCols : ['H']));
+    const colDisplay = cols.join(', ');
+
     let startRow = parseInt(startRowInput.value, 10);
     let endRow = parseInt(endRowInput.value, 10);
     if (!Number.isFinite(startRow) || startRow < 1) startRow = 9;
@@ -81,16 +88,16 @@
     const autoDetectSize = autoDetectSizeChk.checked;
     endRowGroup.hidden = autoDetectSize;
 
-    checkColInput.value = colRaw;
+    checkColInput.value = colDisplay;
     startRowInput.value = startRow;
     endRowInput.value = endRow;
 
     const markChar = (markCharInput.value || 'x').trim() || 'x';
     rangeBadge.textContent = autoDetectSize
-      ? `${colRaw} (từ dòng ${startRow}, tự dò sĩ số)`
-      : `${colRaw}${startRow}:${colRaw}${endRow}`;
+      ? `${colDisplay} (từ dòng ${startRow}, tự dò sĩ số)`
+      : `${colDisplay} (dòng ${startRow}:${endRow})`;
 
-    return { col: colRaw, startRow, endRow, autoDetectSize, markChar };
+    return { col: colDisplay, cols, startRow, endRow, autoDetectSize, markChar };
   }
 
   function normalizeText(str) {
@@ -278,15 +285,31 @@
       }
 
       let filledCount = 0;
+      const colCounts = {};
+      config.cols.forEach((c) => {
+        colCounts[c] = 0;
+      });
       const sampleComments = [];
       const missingStudents = [];
 
       for (const stu of studentRows) {
-        const val = getCellText(sheet, `${config.col}${stu.row}`);
-        if (val !== '') {
+        const filledInRow = [];
+        for (const c of config.cols) {
+          const val = getCellText(sheet, `${c}${stu.row}`);
+          if (val !== '') {
+            colCounts[c]++;
+            filledInRow.push({ col: c, val });
+          }
+        }
+
+        if (filledInRow.length > 0) {
           filledCount++;
           if (sampleComments.length < 3) {
-            sampleComments.push({ row: stu.row, text: val });
+            const text =
+              config.cols.length > 1
+                ? filledInRow.map((item) => `[${item.col}] ${item.val}`).join(' | ')
+                : filledInRow[0].val;
+            sampleComments.push({ row: stu.row, text });
           }
         } else {
           missingStudents.push(stu);
@@ -305,6 +328,7 @@
         isComplete,
         isPartial,
         filledCount,
+        colCounts,
         totalChecked,
         sampleComments,
         missingStudents,
@@ -335,6 +359,7 @@
           isComplete: subj.isComplete,
           isPartial: subj.isPartial,
           filledCount: subj.filledCount,
+          colCounts: subj.colCounts || {},
           totalChecked: subj.totalChecked,
           teacher: subj.teacher,
           sheetName: subj.sheetName,
@@ -417,6 +442,13 @@
           const semVal = parsed.meta.semester.toUpperCase();
           if (semVal === 'I' || semVal === 'II') {
             semesterSelect.value = semVal;
+            if (semVal === 'II' && !userEditedMeta.cols) {
+              checkColInput.value = 'H, K';
+              const newConfig = getConfig();
+              const reparsed = parseWorkbookBuffer(buffer, file.name, newConfig);
+              entry.subjects = reparsed.subjects;
+              entry.classSize = reparsed.classSize;
+            }
           }
         }
 
@@ -712,10 +744,20 @@
           </div>`
         : `<div class="sample-box">Cột <code>${config.col}</code> hiện đang trống toàn bộ (${cell.totalChecked} học sinh).</div>`;
 
+    const colBreakdownHtml =
+      cell.colCounts && Object.keys(cell.colCounts).length > 1
+        ? `<div class="detail-row"><span>Chi tiết theo cột:</span><strong>${Object.entries(
+            cell.colCounts
+          )
+            .map(([col, cnt]) => `Cột ${col}: ${cnt}/${cell.totalChecked}`)
+            .join(' · ')}</strong></div>`
+        : '';
+
     modalBody.innerHTML = `
       <div class="detail-list">
         <div class="detail-row"><span>Trạng thái:</span><strong>${statusText}</strong></div>
         <div class="detail-row"><span>Số HS đã nhập / Sĩ số:</span><strong>${cell.filledCount} / ${cell.totalChecked}</strong></div>
+        ${colBreakdownHtml}
         <div class="detail-row"><span>Giáo viên (ô A5):</span><span>${escapeHtml(cell.teacher || 'Chưa ghi tên GV')}</span></div>
         <div class="detail-row"><span>Sheet nguồn:</span><span>${escapeHtml(cell.sheetName)}</span></div>
         <div class="detail-row"><span>File nguồn:</span><span>${escapeHtml(cell.fileName)}</span></div>
@@ -1012,6 +1054,16 @@
   });
   semesterSelect.addEventListener('change', () => {
     userEditedMeta.semester = true;
+    if (!userEditedMeta.cols) {
+      checkColInput.value = semesterSelect.value === 'II' ? 'H, K' : 'H';
+    }
+    getConfig();
+    if (state.uploadedFiles.length > 0) {
+      reparseAllFiles();
+    }
+  });
+  checkColInput.addEventListener('input', () => {
+    userEditedMeta.cols = true;
   });
 
   autoDetectSizeChk.addEventListener('change', () => {
