@@ -187,10 +187,22 @@
         }
         const sMatch = a4.match(/học\s*kỳ\s*:\s*([^\-\n]+)/i);
         if (sMatch && sMatch[1]) {
-          semester = normalizeText(sMatch[1]);
+          const rawSem = normalizeText(sMatch[1]).toUpperCase();
+          if (rawSem === 'II' || rawSem === '2' || rawSem === 'HK2') {
+            semester = 'II';
+          } else if (rawSem === 'I' || rawSem === '1' || rawSem === 'HK1') {
+            semester = 'I';
+          }
         }
-        if (schoolYear || semester) break;
       }
+
+      if (!semester) {
+        const f8 = getCellText(sheet, 'F8').toLowerCase();
+        if (f8.includes('hk2')) semester = 'II';
+        else if (f8.includes('hk1')) semester = 'I';
+      }
+
+      if (schoolYear || semester) break;
     }
 
     return { schoolYear, semester };
@@ -446,19 +458,6 @@
         if (!userEditedMeta.year && parsed.meta?.schoolYear) {
           schoolYearInput.value = parsed.meta.schoolYear;
         }
-        if (!userEditedMeta.semester && parsed.meta?.semester) {
-          const semVal = parsed.meta.semester.toUpperCase();
-          if (semVal === 'I' || semVal === 'II') {
-            semesterSelect.value = semVal;
-            if (semVal === 'II' && !userEditedMeta.cols) {
-              checkColInput.value = 'H, K';
-              const newConfig = getConfig();
-              const reparsed = parseWorkbookBuffer(buffer, file.name, newConfig);
-              entry.subjects = reparsed.subjects;
-              entry.classSize = reparsed.classSize;
-            }
-          }
-        }
 
         if (existingIdx >= 0) {
           state.uploadedFiles[existingIdx] = entry;
@@ -481,6 +480,54 @@
     rebuildAggregation();
     renderAll();
     showToast(`Đã xử lý ${addedCount} file Excel.`);
+    checkSemesterMismatch();
+  }
+
+  function checkSemesterMismatch() {
+    const selectedSem = semesterSelect.value;
+    const mismatches = state.uploadedFiles.filter(
+      (f) => !f.error && f.meta?.semester && f.meta.semester !== selectedSem
+    );
+    if (mismatches.length === 0) return;
+
+    const targetSem = mismatches[0].meta.semester;
+    const semLabel = (s) => (s === 'II' ? 'Học kỳ II' : 'Học kỳ I');
+
+    modalTitle.textContent = '⚠️ Cảnh báo nộp không đúng học kỳ';
+    modalBody.innerHTML = `
+      <div class="sample-box" style="margin-top:0;border-color:#fca5a5;background:#fef2f2;color:#991b1b;">
+        <strong>Bạn đang chọn chế độ ${semLabel(selectedSem)}, nhưng có ${mismatches.length} file tải lên thuộc ${semLabel(targetSem)}:</strong>
+        <ul style="margin:8px 0 0;padding-left:18px;max-height:160px;overflow:auto;">
+          ${mismatches
+            .map(
+              (f) =>
+                `<li><strong>${escapeHtml(f.className)}</strong> (${escapeHtml(f.fileName)}) — file của <strong>${semLabel(f.meta.semester)}</strong></li>`
+            )
+            .join('')}
+        </ul>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary btn-sm" id="dismissWarnBtn">Đóng</button>
+        <button type="button" class="btn btn-primary btn-sm" id="switchSemBtn">
+          Chuyển sang ${semLabel(targetSem)} &amp; Quét lại
+        </button>
+      </div>
+    `;
+    detailModal.hidden = false;
+
+    document.getElementById('dismissWarnBtn').addEventListener('click', () => {
+      detailModal.hidden = true;
+    });
+    document.getElementById('switchSemBtn').addEventListener('click', () => {
+      detailModal.hidden = true;
+      semesterSelect.value = targetSem;
+      if (!userEditedMeta.cols) {
+        checkColInput.value = targetSem === 'II' ? 'H, K' : 'H';
+      }
+      getConfig();
+      reparseAllFiles();
+      showToast(`Đã chuyển sang ${semLabel(targetSem)} và quét lại.`);
+    });
   }
 
   function removeFile(id) {
@@ -538,7 +585,11 @@
         label.textContent = `${entry.fileName} (${entry.error})`;
       } else {
         const sizeLabel = entry.classSize ? `${entry.classSize} HS · ` : '';
-        label.innerHTML = `<span class="chip-class">${escapeHtml(entry.className)}</span> · ${escapeHtml(entry.fileName)} (${sizeLabel}${entry.subjects.length} môn)`;
+        const wrongSem =
+          entry.meta?.semester && entry.meta.semester !== semesterSelect.value
+            ? ` · <strong style="color:#dc2626;">⚠️ Sai HK (HK${escapeHtml(entry.meta.semester)})</strong>`
+            : '';
+        label.innerHTML = `<span class="chip-class">${escapeHtml(entry.className)}</span> · ${escapeHtml(entry.fileName)} (${sizeLabel}${entry.subjects.length} môn)${wrongSem}`;
       }
 
       const removeBtn = document.createElement('button');
@@ -1073,6 +1124,7 @@
     getConfig();
     if (state.uploadedFiles.length > 0) {
       reparseAllFiles();
+      checkSemesterMismatch();
     }
   });
   checkColInput.addEventListener('input', () => {
