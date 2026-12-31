@@ -551,6 +551,8 @@ body {
   max-width: 620px;
   margin: 0 auto;
   font-size: 14px;
+  color: var(--danger);
+  font-weight: 600;
 }
 
 /* Modal */
