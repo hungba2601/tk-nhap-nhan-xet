@@ -2,8 +2,8 @@
   "name": "thong-ke-nhap-nhan-xet",
   "version": "1.0.0",
   "scripts": {
-    "dev": "node server.js",
-    "start": "node server.js"
+    "dev": "node scripts/server.js",
+    "start": "node scripts/server.js"
   },
   "dependencies": {
     "xlsx": "^0.18.5",
